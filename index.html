@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SPOREBOUND — Prototype Web</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #080B10;
+      --card: #101620;
+      --border: #22303D;
+      --foreground: #E8F9FF;
+      --muted-foreground: #8BA4B4;
+      --accent: #1A2430;
+    }
+    #game-viewport:fullscreen {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #080B10;
+      border: none;
+      border-radius: 0;
+    }
+    #game-viewport:fullscreen canvas {
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+    }
+    canvas {
+      image-rendering: auto;
+      touch-action: none;
+    }
+    .no-select {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+    .pact-btn[data-active="true"] {
+      border-color: #FF2E63;
+      background: rgba(255, 46, 99, 0.14);
+      color: #FFD6E0;
+    }
+    .level-btn[data-active="true"] {
+      border-color: #5CE1E6;
+      background: rgba(92, 225, 230, 0.14);
+    }
+    .touch-btn {
+      transition: transform 0.06s ease, background-color 0.06s ease, box-shadow 0.06s ease;
+    }
+    .touch-btn[data-pressed="true"] {
+      transform: scale(0.92);
+      filter: brightness(1.3);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-2 sm:p-4">
+  <div class="max-w-5xl mx-auto space-y-2.5 sm:space-y-3">
+
+    <!-- Header bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 sm:px-4 py-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-2.5 h-2.5 rounded-full bg-[#5CE1E6] shadow-[0_0_10px_#5CE1E6] shrink-0"></div>
+        <h1 class="text-sm sm:text-base font-bold tracking-wider uppercase truncate">
+          SPOREBOUND <span class="hidden sm:inline text-xs font-normal text-[var(--muted-foreground)]">— Prototype Web</span>
+        </h1>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <span id="gamepad-status" class="hidden md:inline-block px-2.5 py-1 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">
+          Manette : non détectée
+        </span>
+        <button id="menu-toggle-btn" class="lg:hidden px-2.5 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] transition cursor-pointer">
+          Niveaux / Pactes
+        </button>
+        <button id="touch-toggle-btn" class="px-2.5 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] transition cursor-pointer">
+          Tactile : ON
+        </button>
+        <button id="fs-btn" class="px-2.5 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] transition cursor-pointer">
+          ⛶ Plein écran
+        </button>
+        <button id="mute-btn" class="px-2.5 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] transition cursor-pointer">
+          SFX : ON
+        </button>
+        <button id="restart-btn" class="px-2.5 py-1 rounded-lg border border-[#5CE1E6]/40 text-[#5CE1E6] hover:bg-[#5CE1E6]/10 transition cursor-pointer font-medium">
+          ↻ Restart
+        </button>
+      </div>
+    </div>
+
+    <!-- Level selector + Pacts row (collapsible on mobile for instant play) -->
+    <div id="config-panels" class="hidden lg:grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
+      <!-- Levels -->
+      <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Niveaux & Modes</span>
+          <span id="pb-display" class="text-xs font-mono text-[var(--muted-foreground)]">PB : --</span>
+        </div>
+        <div id="level-list" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
+
+      <!-- Difficulty Pacts -->
+      <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Pactes de Difficulté</span>
+          <span id="torment-badge" class="text-xs font-mono text-[#FFC857]">Tourment 0</span>
+        </div>
+        <div id="pact-list" class="grid grid-cols-2 gap-1.5"></div>
+      </div>
+    </div>
+
+    <!-- Main Game Viewport -->
+    <div id="game-viewport" class="relative bg-[#0B0E14] border border-[var(--border)] rounded-xl overflow-hidden shadow-xl no-select">
+      <canvas id="game" width="960" height="600" class="w-full h-auto block"></canvas>
+
+      <!-- Focus / Start Overlay -->
+      <div id="overlay" class="absolute inset-0 bg-[#0B0E14]/84 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 sm:p-6 text-center transition-opacity duration-200">
+        <div class="max-w-lg space-y-2.5 sm:space-y-4">
+          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full border border-[#5CE1E6]/40 bg-[#5CE1E6]/10 text-[#5CE1E6] text-[11px] sm:text-xs font-mono">
+            POGO × AIR PARRY × CHRONO
+          </div>
+          <h2 id="overlay-title" class="text-xl sm:text-3xl font-bold tracking-wide text-[#E8F9FF]">
+            SPOREBOUND
+          </h2>
+          <p id="overlay-desc" class="text-xs sm:text-sm text-[#9FB3C2] leading-relaxed">
+            Rebondis sur les cibles <span class="text-[#5CE1E6] font-semibold">Cyan (Pogo)</span> pour recharger ton Dash,
+            et pare les orbes <span class="text-[#FFC857] font-semibold">Or (Air Parry)</span> en plein vol pour un super boost et <span class="text-[#FFC857] font-mono">-0.5s</span> au chrono.
+          </p>
+          <div id="overlay-stats" class="hidden grid-cols-3 gap-2 text-xs font-mono bg-[#131A22] border border-[#232D36] rounded-lg p-2.5"></div>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button id="play-btn" class="px-5 py-2 sm:px-6 sm:py-2.5 rounded-lg bg-[#5CE1E6] text-[#0B0E14] font-bold text-sm hover:brightness-110 transition cursor-pointer shadow-[0_0_20px_rgba(92,225,230,0.35)]">
+              Jouer
+            </button>
+            <button id="next-btn" class="hidden px-4 py-2 sm:px-5 sm:py-2.5 rounded-lg border border-[#FFC857] text-[#FFC857] font-semibold text-sm hover:bg-[#FFC857]/10 transition cursor-pointer">
+              Suivant →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Multi-Touch Virtual Gamepad (Phone / Tablet) -->
+    <div id="touch-controls" class="no-select bg-[#0E141C] border border-[var(--border)] rounded-xl p-3 sm:p-4 select-none">
+      <div class="flex items-center justify-between gap-3">
+
+        <!-- Left Thumb: Slide-able Directional Pad -->
+        <div id="touch-dpad" class="relative flex items-center gap-2 p-1.5 rounded-2xl bg-[#131B25] border border-[#263442]">
+          <div id="dpad-left" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#1B2634] border border-[#34485A] flex flex-col items-center justify-center text-[#E8F9FF] font-bold text-xl">
+            ←
+          </div>
+          <div id="dpad-right" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#1B2634] border border-[#34485A] flex flex-col items-center justify-center text-[#E8F9FF] font-bold text-xl">
+            →
+          </div>
+        </div>
+
+        <!-- Right Thumb: Action Diamond (Parry / Pogo / Dash / Saut) -->
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-action="parry" class="touch-btn w-16 h-14 sm:w-20 sm:h-16 rounded-xl bg-[#FFC857]/15 border-2 border-[#FFC857] text-[#FFC857] font-bold text-xs flex flex-col items-center justify-center shadow-[0_0_12px_rgba(255,200,87,0.18)]">
+            <span>PARRY</span>
+            <span class="text-[10px] opacity-80 font-mono">OR</span>
+          </button>
+          <button type="button" data-action="pogo" class="touch-btn w-16 h-14 sm:w-20 sm:h-16 rounded-xl bg-[#5CE1E6]/15 border-2 border-[#5CE1E6] text-[#5CE1E6] font-bold text-xs flex flex-col items-center justify-center shadow-[0_0_12px_rgba(92,225,230,0.2)]">
+            <span>POGO</span>
+            <span class="text-[10px] opacity-80 font-mono">CYAN</span>
+          </button>
+          <button type="button" data-action="dash" class="touch-btn w-16 h-14 sm:w-20 sm:h-16 rounded-xl bg-[#1B2634] border-2 border-[#7CC6D4] text-[#C8F4FF] font-bold text-xs flex flex-col items-center justify-center">
+            <span>DASH</span>
+          </button>
+          <button type="button" data-action="jump" class="touch-btn w-16 h-14 sm:w-20 sm:h-16 rounded-xl bg-[#E8F9FF]/18 border-2 border-[#E8F9FF] text-[#E8F9FF] font-bold text-xs flex flex-col items-center justify-center shadow-[0_0_12px_rgba(232,249,255,0.18)]">
+            <span>SAUT</span>
+          </button>
+        </div>
+
+      </div>
+      <div class="mt-2 flex items-center justify-between text-[11px] text-[#7D95A6] px-1">
+        <span>Glisse ton pouce gauche entre ← et →</span>
+        <span>Multi-touch actif (bouger + sauter + pogo)</span>
+      </div>
+    </div>
+
+    <!-- Controls & Color Legend (Desktop reference) -->
+    <div class="hidden sm:grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
+      <div class="md:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap gap-x-5 gap-y-2 items-center">
+        <span class="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Clavier / Manette</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">Q/D</kbd> ou <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">←/→</kbd> Bouger</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">Espace</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">A</kbd> Saut</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[#5CE1E6]">J</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[#5CE1E6]">X</kbd> Pogo</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[#FFC857]">K</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[#FFC857]">LB</kbd> Air Parry</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">Shift</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">RT</kbd> Dash</span>
+        <span><kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">R</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono">Y</kbd> Restart</span>
+      </div>
+      <div class="md:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-around gap-2">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#5CE1E6] shadow-[0_0_8px_#5CE1E6]"></span> Pogo (Reset Dash)</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FFC857] shadow-[0_0_8px_#FFC857]"></span> Air Parry (-0.5s)</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FF2E63] shadow-[0_0_8px_#FF2E63]"></span> Danger mortel</span>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // CONSTANTS & PHYSICS (60Hz fixed timestep, 1 tile = 32px)
+  // =========================================================================
+  const T = 32;
+  const FIXED_DT = 1 / 60;
+  const VIEW_W = 960;
+  const VIEW_H = 600;
+
+  const PHYS = {
+    MAX_RUN: 325,
+    GROUND_ACCEL: 2900,
+    GROUND_DECEL: 3200,
+    AIR_ACCEL: 2100,
+    AIR_DECEL: 550,
+    JUMP_VEL: -545,
+    JUMP_CUT: 0.48,
+    GRAV_UP: 1320,
+    GRAV_DOWN: 1960,
+    MAX_FALL: 640,
+    COYOTE: 0.10,
+    JUMP_BUF: 0.12,
+    WALL_SLIDE: 115,
+    WALL_JUMP_X: 345,
+    WALL_JUMP_Y: -520,
+    WALL_LOCK: 0.11,
+    DASH_SPEED: 760,
+    DASH_TIME: 0.135,
+    DASH_CD: 0.16,
+    POGO_VEL: -520,
+    POGO_ACTIVE: 0.13,
+    POGO_CD: 0.21,
+    PARRY_ACTIVE: 0.155,
+    PARRY_CD: 0.30,
+    PARRY_BOOST_Y: -595,
+    PARRY_BOOST_X: 250,
+    PARRY_TIME_BONUS: 0.50,
+    INVULN_HIT: 0.75,
+    INVULN_PARRY: 0.24,
+  };
+
+  const COLORS = {
+    bg0: '#0B0E14',
+    bg1: '#121821',
+    bg2: '#18222C',
+    solid: '#222C36',
+    solidRim: '#4E6B7A',
+    fragile: '#364147',
+    fragileRim: '#88A9B8',
+    player: '#E8F9FF',
+    cyan: '#5CE1E6',
+    gold: '#FFC857',
+    amber: '#FF9F1C',
+    crimson: '#FF2E63',
+    portal: '#7CFFCB',
+  };
+
+  // =========================================================================
+  // PROCEDURAL WEB AUDIO SFX
+  // =========================================================================
+  const AudioSFX = (() => {
+    let ctx = null;
+    let muted = false;
+
+    function ensure() {
+      if (muted) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+
+    function tone(freq, endFreq, dur, type = 'triangle', vol = 0.15, delay = 0) {
+      const c = ensure();
+      if (!c) return;
+      const now = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    }
+
+    function noise(dur, vol = 0.1, highpass = 800) {
+      const c = ensure();
+      if (!c) return;
+      const bufferSize = Math.floor(c.sampleRate * dur);
+      const buffer = c.createBuffer(1, bufferSize, c.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const filter = c.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = highpass;
+      const gain = c.createGain();
+      const now = c.currentTime;
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(c.destination);
+      src.start(now);
+    }
+
+    return {
+      get muted() { return muted; },
+      toggleMute() { muted = !muted; return muted; },
+      jump() { tone(240, 520, 0.11, 'sine', 0.12); },
+      wallJump() { tone(300, 640, 0.10, 'triangle', 0.13); },
+      dash() { noise(0.11, 0.12, 1200); tone(380, 120, 0.11, 'sawtooth', 0.06); },
+      slash() { noise(0.06, 0.07, 2400); tone(620, 220, 0.06, 'triangle', 0.07); },
+      pogo(combo = 1) {
+        const mult = Math.min(1.8, 1 + (combo - 1) * 0.12);
+        tone(420 * mult, 880 * mult, 0.10, 'triangle', 0.18);
+        tone(220 * mult, 140, 0.07, 'square', 0.07);
+      },
+      parryAttempt() { tone(520, 420, 0.06, 'sine', 0.06); },
+      parrySuccess() {
+        tone(980, 1960, 0.18, 'triangle', 0.22);
+        tone(1480, 2960, 0.22, 'sine', 0.15, 0.015);
+        tone(180, 75, 0.14, 'sawtooth', 0.12);
+      },
+      orbWarn() { tone(1180, 1420, 0.055, 'sine', 0.05); },
+      hurt() { tone(180, 55, 0.20, 'sawtooth', 0.18); noise(0.15, 0.14, 300); },
+      crumble() { noise(0.12, 0.07, 600); tone(140, 70, 0.12, 'triangle', 0.07); },
+      checkpoint() { tone(523, 659, 0.10, 'sine', 0.10); tone(659, 880, 0.14, 'sine', 0.10, 0.07); },
+      win() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          tone(f, f * 1.02, 0.22, 'triangle', 0.14, i * 0.08);
+        });
+      }
+    };
+  })();
+
+  // =========================================================================
+  // GAMEPAD & HAPTICS
+  // =========================================================================
+  let connectedPadIndex = null;
+  function vibrate(duration = 40, weak = 0.4, strong = 0.2) {
+    if (connectedPadIndex !== null) {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads[connectedPadIndex];
+      if (pad && pad.vibrationActuator && pad.vibrationActuator.playEffect) {
+        pad.vibrationActuator.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration,
+          weakMagnitude: weak,
+          strongMagnitude: strong,
+        }).catch(() => {});
+        return;
+      }
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate(Math.min(60, Math.round(duration * 0.6))); } catch {}
+    }
+  }
+
+  window.addEventListener('gamepadconnected', (e) => {
+    connectedPadIndex = e.gamepad.index;
+    const el = document.getElementById('gamepad-status');
+    el.textContent = `Manette : ${e.gamepad.id.slice(0, 22)}`;
+    el.classList.add('border-[#5CE1E6]/50', 'text-[#5CE1E6]');
+    if (typeof setTouchVisible === 'function') setTouchVisible(false);
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    connectedPadIndex = null;
+    const el = document.getElementById('gamepad-status');
+    el.textContent = 'Manette : non détectée';
+    el.classList.remove('border-[#5CE1E6]/50', 'text-[#5CE1E6]');
+  });
+
+  // =========================================================================
+  // PACTS & STORAGE
+  // =========================================================================
+  const PACTS = [
+    { id: 'fragile', name: 'Carapace Fendue', desc: '1 PV (mort instantanée)', weight: 2 },
+    { id: 'shortBreath', name: 'Souffle Court', desc: 'Chronos -15% / Marée +20%', weight: 2 },
+    { id: 'voidLink', name: 'Lien du Vide', desc: 'Dash rechargé uniquement via Pogo/Parry', weight: 2 },
+    { id: 'rottenFloor', name: 'Sol Putride', desc: 'Toute plateforme s’effondre (0.6s)', weight: 2 },
+  ];
+
+  const activePacts = new Set();
+  const STORAGE_KEY = 'sporebound_proto_v1';
+  let saveData = {};
+  try {
+    saveData = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  } catch { saveData = {}; }
+
+  function saveProgress() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData)); } catch {}
+  }
+
+  // =========================================================================
+  // LEVEL DEFINITIONS
+  // =========================================================================
+  const LEVELS = [
+    {
+      id: 'dojo',
+      name: '00 · Sanctuaire',
+      short: 'Dojo Libre',
+      mode: 'dojo',
+      desc: 'Salle de calibrage sans chrono. Entraîne ton Pogo (Cyan), ton Air Parry (Or) et ton Wall-Jump avant de te lancer.',
+      width: 44 * T,
+      height: 20 * T,
+      spawn: { x: 3 * T, y: 15 * T },
+      goal: { x: 40 * T, y: 8 * T },
+      medals: null,
+      solids: [
+        // Outer bounds
+        [0, 0, 44, 1], [0, 18, 44, 2], [0, 0, 1, 20], [43, 0, 1, 20],
+        // Starting ledge
+        [1, 16, 8, 2],
+        // Mid landing after drone pogo
+        [16, 15, 5, 3],
+        // Wall-jump chimney
+        [23, 8, 2, 10],
+        [29, 5, 2, 10],
+        // Upper parry platform
+        [29, 13, 4, 1],
+        // Goal platform
+        [37, 10, 6, 8],
+      ],
+      fragiles: [
+        [11, 15, 3],
+        [33, 11, 3],
+      ],
+      spikes: [
+        [9, 17.5, 7, 0.5],
+        [21, 17.5, 16, 0.5],
+      ],
+      drones: [
+        { x: 11.5 * T, y: 12.8 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 14.3 * T, y: 12.2 * T, dx: 0, dy: 1.2 * T, speed: 2.0 },
+        { x: 34.5 * T, y: 8.5 * T, dx: 0, dy: 0, speed: 0 },
+      ],
+      wheels: [
+        { x: 18.5 * T, y: 13.5 * T, r: 22 },
+      ],
+      sentinels: [
+        { x: 39 * T, y: 6.5 * T, dirX: -1, dirY: 0.15, interval: 1.85, speed: 205 },
+      ],
+      checkpoints: [],
+    },
+    {
+      id: 'gauntlet1',
+      name: '01 · Les Racines',
+      short: 'Épreuve 01',
+      mode: 'timed',
+      desc: 'Sauts millimétrés, enchaînement de Pogos sur drones et premier Air Parry pour traverser la fosse.',
+      width: 66 * T,
+      height: 22 * T,
+      spawn: { x: 3 * T, y: 16 * T },
+      goal: { x: 62 * T, y: 8 * T },
+      medals: { s: 13.5, gold: 17.5, silver: 23.0, bronze: 32.0 },
+      solids: [
+        [0, 0, 66, 1], [0, 20, 66, 2], [0, 0, 1, 22], [65, 0, 1, 22],
+        // Start
+        [1, 18, 7, 2],
+        // Step 1
+        [11, 16, 4, 4],
+        // Safe pillar after drones
+        [25, 14, 4, 6],
+        // Wall jump shaft
+        [33, 6, 2, 11],
+        [39, 9, 2, 11],
+        // Mid checkpoint ledge
+        [41, 10, 5, 2],
+        // Final goal ledge
+        [59, 10, 6, 10],
+      ],
+      fragiles: [
+        [16.5, 15, 2.5],
+        [48, 11, 2.5],
+      ],
+      spikes: [
+        [8, 19.4, 3, 0.6],
+        [15, 19.4, 10, 0.6],
+        [29, 19.4, 10, 0.6],
+        [41, 19.4, 18, 0.6],
+      ],
+      drones: [
+        { x: 20.5 * T, y: 13.5 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 23.2 * T, y: 12.8 * T, dx: 0, dy: 1.0 * T, speed: 2.3 },
+        { x: 30.8 * T, y: 13.2 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 52.2 * T, y: 10.5 * T, dx: 0, dy: 1.1 * T, speed: 2.5 },
+        { x: 55.8 * T, y: 9.8 * T, dx: 0, dy: 0, speed: 0 },
+      ],
+      wheels: [
+        { x: 36.8 * T, y: 15.5 * T, r: 22 },
+      ],
+      sentinels: [
+        { x: 60.5 * T, y: 7.2 * T, dirX: -1, dirY: 0.12, interval: 1.65, speed: 230 },
+      ],
+      checkpoints: [
+        { x: 43 * T, y: 10 * T },
+      ],
+    },
+    {
+      id: 'gauntlet2',
+      name: '02 · Fosse des Lames',
+      short: 'Épreuve 02',
+      mode: 'timed',
+      desc: 'Inspiration Path of Pain × Nine Sols : traversée sans sol entre roues d’épines, capuchons fragiles et parades aériennes.',
+      width: 78 * T,
+      height: 24 * T,
+      spawn: { x: 3 * T, y: 16 * T },
+      goal: { x: 74 * T, y: 7 * T },
+      medals: { s: 18.0, gold: 23.5, silver: 30.0, bronze: 42.0 },
+      solids: [
+        [0, 0, 78, 1], [0, 22, 78, 2], [0, 0, 1, 24], [77, 0, 1, 24],
+        // Start
+        [1, 18, 6, 4],
+        // Ceiling hazard overhang
+        [13, 1, 8, 7],
+        // Mid rest island
+        [34, 15, 5, 7],
+        // Narrow wall-jump tower
+        [45, 7, 2, 10],
+        [51, 10, 2, 12],
+        // Upper narrow ledge
+        [53, 10, 3, 2],
+        // Goal
+        [71, 9, 6, 13],
+      ],
+      fragiles: [
+        [24, 15, 2.5],
+        [41, 14, 2.5],
+        [63, 10, 2.5],
+      ],
+      spikes: [
+        [7, 21.4, 27, 0.6],
+        [39, 21.4, 12, 0.6],
+        [53, 21.4, 18, 0.6],
+        [13, 8, 8, 0.5],
+      ],
+      drones: [
+        { x: 10.5 * T, y: 15.5 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 20.5 * T, y: 14.5 * T, dx: 1.5 * T, dy: 0, speed: 2.1 },
+        { x: 29.0 * T, y: 13.5 * T, dx: 0, dy: 1.2 * T, speed: 2.6 },
+        { x: 58.2 * T, y: 9.8 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 67.5 * T, y: 8.6 * T, dx: 0, dy: 1.3 * T, speed: 2.8 },
+      ],
+      wheels: [
+        { x: 14.8 * T, y: 15.2 * T, r: 24 },
+        { x: 17.6 * T, y: 15.8 * T, r: 24 },
+        { x: 31.8 * T, y: 14.0 * T, r: 22 },
+        { x: 60.8 * T, y: 10.8 * T, r: 24 },
+      ],
+      sentinels: [
+        { x: 35.5 * T, y: 11.2 * T, dirX: -1, dirY: 0.1, interval: 1.6, speed: 230 },
+        { x: 72.5 * T, y: 6.2 * T, dirX: -1, dirY: 0.14, interval: 1.45, speed: 250 },
+      ],
+      checkpoints: [
+        { x: 36.5 * T, y: 15 * T },
+        { x: 54.5 * T, y: 10 * T },
+      ],
+    },
+    {
+      id: 'escape',
+      name: '03 · L’Ascension',
+      short: 'Mode Évasion',
+      mode: 'escape',
+      desc: 'Façon fin de Metroid : la Marée Corrompue monte sans relâche ! Grimpe la tour en enchaînant wall-jumps, pogos et parades.',
+      width: 34 * T,
+      height: 62 * T,
+      spawn: { x: 5 * T, y: 56 * T },
+      goal: { x: 17 * T, y: 5 * T },
+      medals: { s: 24.0, gold: 30.0, silver: 38.0, bronze: 50.0 },
+      tideSpeed: 46, // px/s upward
+      solids: [
+        [0, 0, 34, 1], [0, 60, 34, 2], [0, 0, 1, 62], [33, 0, 1, 62],
+        // Floor 1 (bottom)
+        [1, 58, 12, 2],
+        [16, 55, 8, 1.5],
+        [25, 51, 8, 1.5],
+        // Floor 2
+        [14, 47, 7, 1.5],
+        [2, 43, 8, 1.5],
+        // Wall jump chimney left
+        [1, 31, 2, 12],
+        [8, 33, 2, 10],
+        // Mid landing
+        [10, 34, 6, 1.5],
+        [22, 30, 11, 1.5],
+        // Upper shaft right
+        [25, 19, 2, 11],
+        [31, 17, 2, 13],
+        // Upper bridge
+        [15, 20, 8, 1.5],
+        [3, 16, 8, 1.5],
+        // Final ascent
+        [13, 8, 8, 1.5],
+      ],
+      fragiles: [
+        [12, 51, 3],
+        [11, 43, 3],
+        [17, 32, 3],
+        [11, 13, 3],
+      ],
+      spikes: [
+        [13, 59.4, 20, 0.6],
+      ],
+      drones: [
+        { x: 22.5 * T, y: 48.2 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 11.5 * T, y: 44.5 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 19.0 * T, y: 28.5 * T, dx: 1.5 * T, dy: 0, speed: 2.2 },
+        { x: 12.5 * T, y: 17.5 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 7.5 * T, y: 12.2 * T, dx: 0, dy: 0, speed: 0 },
+        { x: 10.8 * T, y: 9.8 * T, dx: 0, dy: 0, speed: 0 },
+      ],
+      wheels: [
+        { x: 17.5 * T, y: 52.5 * T, r: 20 },
+        { x: 20.5 * T, y: 31.5 * T, r: 20 },
+        { x: 19.0 * T, y: 17.5 * T, r: 22 },
+      ],
+      sentinels: [
+        { x: 30.5 * T, y: 44.0 * T, dirX: -1, dirY: 0.05, interval: 1.75, speed: 220 },
+        { x: 3.0 * T, y: 27.0 * T, dirX: 1, dirY: 0.05, interval: 1.7, speed: 225 },
+        { x: 29.5 * T, y: 12.0 * T, dirX: -1, dirY: 0.08, interval: 1.6, speed: 230 },
+      ],
+      checkpoints: [
+        { x: 13 * T, y: 34 * T },
+        { x: 19 * T, y: 20 * T },
+      ],
+    }
+  ];
+
+  // =========================================================================
+  // GAME STATE
+  // =========================================================================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  let currentLevelIdx = 0;
+  let state = 'menu'; // 'menu' | 'playing' | 'won'
+  let level = null;
+  let hitstop = 0;
+  let shake = 0;
+  let elapsed = 0;
+  let parryBonusTotal = 0;
+  let parryCount = 0;
+  let pogoCombo = 0;
+  let deaths = 0;
+  let tideY = 0;
+
+  // Dynamic entities per level instance
+  let solids = [];
+  let fragiles = [];
+  let spikes = [];
+  let drones = [];
+  let wheels = [];
+  let sentinels = [];
+  let orbs = [];
+  let checkpoints = [];
+  let particles = [];
+  let popups = [];
+  let bgSpores = [];
+
+  // Ghost recording / playback
+  let currentGhost = [];
+  let ghostTimer = 0;
+  let pbGhost = null;
+
+  // Camera
+  const cam = { x: 0, y: 0 };
+
+  // Player
+  const player = {
+    x: 0, y: 0, w: 20, h: 30,
+    vx: 0, vy: 0,
+    facing: 1,
+    grounded: false,
+    wallDir: 0,
+    coyote: 0,
+    jumpBuf: 0,
+    wallLock: 0,
+    dashCharges: 1,
+    dashTime: 0,
+    dashCd: 0,
+    dashDirX: 1,
+    dashDirY: 0,
+    pogoTime: 0,
+    pogoCd: 0,
+    pogoHitIds: new Set(),
+    parryTime: 0,
+    parryCd: 0,
+    invuln: 0,
+    hp: 3,
+    maxHp: 3,
+    spawnX: 0,
+    spawnY: 0,
+    afterimages: [],
+  };
+
+  // =========================================================================
+  // INPUT HANDLING (Keyboard + Gamepad + Multi-Touch)
+  // =========================================================================
+  const keys = new Set();
+  const touchInput = { x: 0, jump: false, pogo: false, parry: false, dash: false };
+  const prevInput = { jump: false, pogo: false, parry: false, dash: false, restart: false, start: false };
+  const input = {
+    x: 0, y: 0,
+    jump: false, jumpPressed: false,
+    pogo: false, pogoPressed: false,
+    parry: false, parryPressed: false,
+    dash: false, dashPressed: false,
+    restartPressed: false,
+    startPressed: false,
+  };
+
+  window.addEventListener('keydown', (e) => {
+    const code = e.code;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+      e.preventDefault();
+    }
+    keys.add(code);
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => {
+    keys.clear();
+    touchInput.x = 0;
+    touchInput.jump = touchInput.pogo = touchInput.parry = touchInput.dash = false;
+  });
+
+  // --- Multi-Touch Virtual Gamepad ---
+  const touchControlsEl = document.getElementById('touch-controls');
+  const touchToggleBtn = document.getElementById('touch-toggle-btn');
+  const menuToggleBtn = document.getElementById('menu-toggle-btn');
+  const configPanelsEl = document.getElementById('config-panels');
+  const dpadEl = document.getElementById('touch-dpad');
+  const dpadLeftEl = document.getElementById('dpad-left');
+  const dpadRightEl = document.getElementById('dpad-right');
+
+  let touchVisible = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window) || window.innerWidth < 900;
+  function syncTouchVisibility() {
+    touchControlsEl.classList.toggle('hidden', !touchVisible);
+    touchToggleBtn.textContent = touchVisible ? 'Tactile : ON' : 'Tactile : OFF';
+  }
+  syncTouchVisibility();
+
+  function setTouchVisible(v) {
+    touchVisible = v;
+    syncTouchVisibility();
+  }
+  touchToggleBtn.onclick = () => setTouchVisible(!touchVisible);
+
+  const fsBtn = document.getElementById('fs-btn');
+  const gameViewport = document.getElementById('game-viewport');
+  fsBtn.onclick = () => {
+    if (!document.fullscreenElement) {
+      (gameViewport.requestFullscreen || gameViewport.webkitRequestFullscreen)?.call(gameViewport);
+    } else {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    }
+  };
+  menuToggleBtn.onclick = () => {
+    configPanelsEl.classList.toggle('hidden');
+    configPanelsEl.classList.toggle('grid');
+  };
+
+  // Slide-able D-Pad (tracks thumb left/right continuously)
+  let dpadPointerId = null;
+  function updateDpadFromClientX(clientX) {
+    const rect = dpadEl.getBoundingClientRect();
+    const rel = (clientX - rect.left) / rect.width;
+    if (rel < 0.48) {
+      touchInput.x = -1;
+      dpadLeftEl.dataset.pressed = 'true';
+      dpadRightEl.dataset.pressed = 'false';
+    } else if (rel > 0.52) {
+      touchInput.x = 1;
+      dpadLeftEl.dataset.pressed = 'false';
+      dpadRightEl.dataset.pressed = 'true';
+    }
+  }
+  function releaseDpad() {
+    dpadPointerId = null;
+    touchInput.x = 0;
+    dpadLeftEl.dataset.pressed = 'false';
+    dpadRightEl.dataset.pressed = 'false';
+  }
+  dpadEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    dpadPointerId = e.pointerId;
+    if (dpadEl.setPointerCapture) dpadEl.setPointerCapture(e.pointerId);
+    updateDpadFromClientX(e.clientX);
+  });
+  dpadEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== dpadPointerId) return;
+    e.preventDefault();
+    updateDpadFromClientX(e.clientX);
+  });
+  dpadEl.addEventListener('pointerup', (e) => { if (e.pointerId === dpadPointerId) releaseDpad(); });
+  dpadEl.addEventListener('pointercancel', (e) => { if (e.pointerId === dpadPointerId) releaseDpad(); });
+
+  // Multi-touch Action Buttons (Jump, Pogo, Parry, Dash)
+  document.querySelectorAll('#touch-controls button[data-action]').forEach((btn) => {
+    const action = btn.dataset.action;
+    const activePtrs = new Set();
+    const sync = () => {
+      const pressed = activePtrs.size > 0;
+      touchInput[action] = pressed;
+      btn.dataset.pressed = String(pressed);
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activePtrs.add(e.pointerId);
+      if (btn.setPointerCapture) btn.setPointerCapture(e.pointerId);
+      sync();
+    });
+    const end = (e) => {
+      if (activePtrs.delete(e.pointerId)) sync();
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+    btn.addEventListener('lostpointercapture', end);
+  });
+
+  function pollInput() {
+    let x = touchInput.x;
+    let y = 0;
+    if (keys.has('ArrowLeft') || keys.has('KeyA') || keys.has('KeyQ')) x -= 1;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
+    if (keys.has('ArrowUp') || keys.has('KeyW') || keys.has('KeyZ')) y -= 1;
+    if (keys.has('ArrowDown') || keys.has('KeyS')) y += 1;
+
+    let jump = touchInput.jump || keys.has('Space') || keys.has('KeyW') || keys.has('KeyZ') || keys.has('ArrowUp');
+    let pogo = touchInput.pogo || keys.has('KeyJ') || keys.has('KeyX');
+    let parry = touchInput.parry || keys.has('KeyK') || keys.has('KeyC');
+    let dash = touchInput.dash || keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyL');
+    let restart = keys.has('KeyR');
+    let start = keys.has('Enter');
+
+    // Gamepad polling
+    if (connectedPadIndex !== null) {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads[connectedPadIndex];
+      if (pad) {
+        const ax = pad.axes[0] || 0;
+        const ay = pad.axes[1] || 0;
+        if (Math.abs(ax) > 0.25) x = Math.sign(ax);
+        if (Math.abs(ay) > 0.25) y = Math.sign(ay);
+        if (pad.buttons[14]?.pressed) x = -1;
+        if (pad.buttons[15]?.pressed) x = 1;
+        if (pad.buttons[12]?.pressed) y = -1;
+        if (pad.buttons[13]?.pressed) y = 1;
+
+        if (pad.buttons[0]?.pressed) jump = true; // A
+        if (pad.buttons[2]?.pressed || pad.buttons[5]?.pressed) pogo = true; // X or RB
+        if (pad.buttons[4]?.pressed || pad.buttons[1]?.pressed) parry = true; // LB or B
+        if (pad.buttons[7]?.pressed || pad.buttons[6]?.pressed) dash = true; // RT or LT
+        if (pad.buttons[3]?.pressed || pad.buttons[8]?.pressed) restart = true; // Y or Select
+        if (pad.buttons[9]?.pressed || pad.buttons[0]?.pressed) start = true;
+      }
+    }
+
+    input.x = Math.max(-1, Math.min(1, x));
+    input.y = Math.max(-1, Math.min(1, y));
+    input.jump = jump;
+    input.jumpPressed = jump && !prevInput.jump;
+    input.pogo = pogo;
+    input.pogoPressed = pogo && !prevInput.pogo;
+    input.parry = parry;
+    input.parryPressed = parry && !prevInput.parry;
+    input.dash = dash;
+    input.dashPressed = dash && !prevInput.dash;
+    input.restartPressed = restart && !prevInput.restart;
+    input.startPressed = start && !prevInput.start;
+
+    prevInput.jump = jump;
+    prevInput.pogo = pogo;
+    prevInput.parry = parry;
+    prevInput.dash = dash;
+    prevInput.restart = restart;
+    prevInput.start = start;
+  }
+
+  // =========================================================================
+  // LEVEL LOADING & RESET
+  // =========================================================================
+  function getMedalTimes(lvl) {
+    if (!lvl.medals) return null;
+    const mult = activePacts.has('shortBreath') ? 0.85 : 1.0;
+    return {
+      s: +(lvl.medals.s * mult).toFixed(2),
+      gold: +(lvl.medals.gold * mult).toFixed(2),
+      silver: +(lvl.medals.silver * mult).toFixed(2),
+      bronze: +(lvl.medals.bronze * mult).toFixed(2),
+    };
+  }
+
+  function loadLevel(idx, startImmediately = false) {
+    currentLevelIdx = idx;
+    level = LEVELS[idx];
+    elapsed = 0;
+    parryBonusTotal = 0;
+    parryCount = 0;
+    pogoCombo = 0;
+    deaths = 0;
+    hitstop = 0;
+    shake = 0;
+    particles = [];
+    popups = [];
+    orbs = [];
+    currentGhost = [];
+    ghostTimer = 0;
+    pbGhost = saveData[level.id]?.ghost || null;
+
+    solids = level.solids.map(([x, y, w, h]) => ({
+      x: x * T, y: y * T, w: w * T, h: h * T,
+      // For Sol Putride pact, non-boundary internal platforms crumble
+      isBoundary: (x === 0 || y === 0 || x + w >= level.width / T || y + h >= level.height / T),
+      state: 'solid', timer: 0,
+    }));
+
+    fragiles = level.fragiles.map(([x, y, w]) => ({
+      x: x * T, y: y * T, w: w * T, h: 16,
+      state: 'solid', timer: 0,
+    }));
+
+    spikes = level.spikes.map(([x, y, w, h]) => ({
+      x: x * T, y: y * T, w: w * T, h: h * T,
+    }));
+
+    drones = level.drones.map((d, i) => ({
+      id: `drone_${i}`,
+      baseX: d.x, baseY: d.y,
+      x: d.x, y: d.y, r: 18,
+      dx: d.dx, dy: d.dy, speed: d.speed,
+      phase: i * 1.1,
+      bumpY: 0,
+    }));
+
+    wheels = level.wheels.map((w, i) => ({
+      id: `wheel_${i}`,
+      x: w.x, y: w.y, r: w.r, angle: 0,
+    }));
+
+    sentinels = level.sentinels.map((s, i) => ({
+      id: `sent_${i}`,
+      x: s.x, y: s.y,
+      dirX: s.dirX, dirY: s.dirY,
+      interval: s.interval,
+      speed: s.speed,
+      timer: s.interval * 0.45,
+      warned: false,
+    }));
+
+    checkpoints = level.checkpoints.map((c) => ({
+      x: c.x, y: c.y, active: false,
+    }));
+
+    tideY = level.height - 20;
+
+    // Ambient spores
+    bgSpores = [];
+    for (let i = 0; i < 48; i++) {
+      bgSpores.push({
+        x: Math.random() * level.width,
+        y: Math.random() * level.height,
+        r: 1 + Math.random() * 2.2,
+        vy: -8 - Math.random() * 14,
+        drift: Math.random() * Math.PI * 2,
+        alpha: 0.15 + Math.random() * 0.35,
+      });
+    }
+
+    resetPlayer(level.spawn.x, level.spawn.y, true);
+    cam.x = Math.max(0, Math.min(level.width - VIEW_W, player.x - VIEW_W / 2));
+    cam.y = Math.max(0, Math.min(level.height - VIEW_H, player.y - VIEW_H / 2));
+
+    updateUI();
+    if (startImmediately) {
+      state = 'playing';
+      hideOverlay();
+    } else {
+      state = 'menu';
+      showStartOverlay();
+    }
+  }
+
+  function resetPlayer(sx, sy, fullReset = false) {
+    player.x = sx;
+    player.y = sy;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.grounded = false;
+    player.wallDir = 0;
+    player.coyote = 0;
+    player.jumpBuf = 0;
+    player.wallLock = 0;
+    player.dashCharges = 1;
+    player.dashTime = 0;
+    player.dashCd = 0;
+    player.pogoTime = 0;
+    player.pogoCd = 0;
+    player.parryTime = 0;
+    player.parryCd = 0;
+    player.invuln = 0.25;
+    player.afterimages = [];
+    pogoCombo = 0;
+    if (fullReset) {
+      player.maxHp = activePacts.has('fragile') ? 1 : 3;
+      player.hp = player.maxHp;
+      player.spawnX = sx;
+      player.spawnY = sy;
+    }
+  }
+
+  // =========================================================================
+  // PARTICLES & POPUPS
+  // =========================================================================
+  function spawnParticles(x, y, color, count = 12, speed = 220, size = 3) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: size * (0.6 + Math.random() * 0.7),
+        color,
+        life: 0.22 + Math.random() * 0.25,
+        maxLife: 0.45,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color) {
+    popups.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
+  }
+
+  // =========================================================================
+  // COLLISION HELPERS
+  // =========================================================================
+  function rectOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+
+  function circleRectOverlap(cx, cy, cr, rx, ry, rw, rh) {
+    const nx = Math.max(rx, Math.min(cx, rx + rw));
+    const ny = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - nx;
+    const dy = cy - ny;
+    return dx * dx + dy * dy <= cr * cr;
+  }
+
+  function getActivePlatforms() {
+    const list = [];
+    for (const s of solids) {
+      if (s.state !== 'gone') list.push(s);
+    }
+    for (const f of fragiles) {
+      if (f.state !== 'gone') list.push(f);
+    }
+    return list;
+  }
+
+  // =========================================================================
+  // DAMAGE & WIN LOGIC
+  // =========================================================================
+  function damagePlayer(lethalFall = false) {
+    if (player.invuln > 0 && !lethalFall) return;
+    AudioSFX.hurt();
+    vibrate(110, 0.8, 0.6);
+    shake = 10;
+    spawnParticles(player.x + player.w / 2, player.y + player.h / 2, COLORS.crimson, 18, 280, 3.5);
+    player.hp -= 1;
+
+    if (player.hp <= 0 || lethalFall) {
+      deaths++;
+      if (level.mode === 'escape') {
+        // Full level reset on death in Escape mode
+        loadLevel(currentLevelIdx, true);
+      } else {
+        // Respawn at checkpoint (or full reset if 0 HP on 1-HP pact)
+        if (activePacts.has('fragile')) {
+          loadLevel(currentLevelIdx, true);
+        } else {
+          player.hp = player.maxHp;
+          resetPlayer(player.spawnX, player.spawnY, false);
+          addPopup(player.x, player.y - 12, 'RESPAWN', COLORS.crimson);
+        }
+      }
+    } else {
+      // Non-lethal hit with >1 HP: knockback + invuln
+      player.invuln = PHYS.INVULN_HIT;
+      player.vy = -340;
+      player.vx = -player.facing * 200;
+      addPopup(player.x, player.y - 14, '-1 PV', COLORS.crimson);
+    }
+  }
+
+  function completeLevel() {
+    state = 'won';
+    AudioSFX.win();
+    vibrate(140, 0.5, 0.5);
+    const finalTime = Math.max(0.1, elapsed - parryBonusTotal);
+
+    let medal = 'TERMINÉ';
+    const mt = getMedalTimes(level);
+    if (mt) {
+      if (finalTime <= mt.s) medal = 'RANG S+';
+      else if (finalTime <= mt.gold) medal = 'OR';
+      else if (finalTime <= mt.silver) medal = 'ARGENT';
+      else if (finalTime <= mt.bronze) medal = 'BRONZE';
+      else medal = 'COMPLÉTÉ';
+    }
+
+    const prevPB = saveData[level.id]?.time;
+    const isNewPB = !prevPB || finalTime < prevPB;
+    if (level.mode !== 'dojo' && isNewPB) {
+      saveData[level.id] = {
+        time: +finalTime.toFixed(2),
+        medal,
+        ghost: currentGhost.slice(0, 2400),
+      };
+      saveProgress();
+    }
+
+    updateUI();
+    showWinOverlay(finalTime, medal, isNewPB);
+  }
+
+  // =========================================================================
+  // SIMULATION STEP (60Hz)
+  // =========================================================================
+  function step(dt) {
+    pollInput();
+
+    if (state !== 'playing') {
+      if (input.startPressed) {
+        if (state === 'won') loadLevel(currentLevelIdx, true);
+        else {
+          state = 'playing';
+          hideOverlay();
+        }
+      }
+      return;
+    }
+
+    if (input.restartPressed) {
+      loadLevel(currentLevelIdx, true);
+      return;
+    }
+
+    // Hitstop freeze frame (juicy Hollow Knight / Nine Sols impact)
+    if (hitstop > 0) {
+      hitstop -= dt;
+      shake = Math.max(0, shake - dt * 40);
+      return;
+    }
+
+    elapsed += dt;
+    shake = Math.max(0, shake - dt * 32);
+
+    // Record ghost at 30Hz
+    ghostTimer += dt;
+    if (ghostTimer >= 1 / 30) {
+      ghostTimer -= 1 / 30;
+      currentGhost.push([Math.round(player.x), Math.round(player.y)]);
+    }
+
+    // Update timers
+    if (player.coyote > 0) player.coyote -= dt;
+    if (player.jumpBuf > 0) player.jumpBuf -= dt;
+    if (player.wallLock > 0) player.wallLock -= dt;
+    if (player.dashCd > 0) player.dashCd -= dt;
+    if (player.pogoCd > 0) player.pogoCd -= dt;
+    if (player.pogoTime > 0) player.pogoTime -= dt;
+    if (player.parryCd > 0) player.parryCd -= dt;
+    if (player.parryTime > 0) player.parryTime -= dt;
+    if (player.invuln > 0) player.invuln -= dt;
+
+    if (input.jumpPressed) player.jumpBuf = PHYS.JUMP_BUF;
+    if (input.x !== 0 && player.wallLock <= 0) player.facing = input.x;
+
+    // --- TRIGGER DASH ---
+    if (input.dashPressed && player.dashCharges > 0 && player.dashCd <= 0 && player.dashTime <= 0) {
+      player.dashCharges -= 1;
+      player.dashTime = PHYS.DASH_TIME;
+      player.dashCd = PHYS.DASH_CD;
+      let dx = input.x;
+      let dy = input.y;
+      if (dx === 0 && dy === 0) dx = player.facing;
+      const len = Math.hypot(dx, dy) || 1;
+      player.dashDirX = dx / len;
+      player.dashDirY = dy / len;
+      player.vx = player.dashDirX * PHYS.DASH_SPEED;
+      player.vy = player.dashDirY * PHYS.DASH_SPEED;
+      AudioSFX.dash();
+      vibrate(25, 0.25, 0.15);
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, COLORS.cyan, 8, 160, 2.5);
+    }
+
+    // --- TRIGGER POGO SLASH ---
+    if (input.pogoPressed && player.pogoCd <= 0) {
+      player.pogoTime = PHYS.POGO_ACTIVE;
+      player.pogoCd = PHYS.POGO_CD;
+      player.pogoHitIds.clear();
+      AudioSFX.slash();
+    }
+
+    // --- TRIGGER AIR PARRY (Nine Sols) ---
+    if (input.parryPressed && player.parryCd <= 0) {
+      player.parryTime = PHYS.PARRY_ACTIVE;
+      player.parryCd = PHYS.PARRY_CD;
+      AudioSFX.parryAttempt();
+    }
+
+    // --- MOVEMENT & GRAVITY ---
+    if (player.dashTime > 0) {
+      player.dashTime -= dt;
+      player.vx = player.dashDirX * PHYS.DASH_SPEED;
+      player.vy = player.dashDirY * PHYS.DASH_SPEED;
+      player.afterimages.push({ x: player.x, y: player.y, alpha: 0.65 });
+      if (player.dashTime <= 0) {
+        player.vx *= 0.45;
+        player.vy *= 0.45;
+      }
+    } else {
+      // Horizontal accel/decel
+      if (player.wallLock <= 0) {
+        const accel = player.grounded ? PHYS.GROUND_ACCEL : PHYS.AIR_ACCEL;
+        const decel = player.grounded ? PHYS.GROUND_DECEL : PHYS.AIR_DECEL;
+        if (input.x !== 0) {
+          player.vx += input.x * accel * dt;
+          if (Math.abs(player.vx) > PHYS.MAX_RUN) {
+            player.vx = Math.sign(player.vx) * Math.max(PHYS.MAX_RUN, Math.abs(player.vx) - decel * dt);
+          }
+        } else {
+          if (Math.abs(player.vx) <= decel * dt) player.vx = 0;
+          else player.vx -= Math.sign(player.vx) * decel * dt;
+        }
+      }
+
+      // Jump / Wall-jump
+      if (player.jumpBuf > 0) {
+        if (player.coyote > 0) {
+          player.vy = PHYS.JUMP_VEL;
+          player.grounded = false;
+          player.coyote = 0;
+          player.jumpBuf = 0;
+          AudioSFX.jump();
+          spawnParticles(player.x + player.w / 2, player.y + player.h, '#9FB3C2', 6, 110, 2);
+        } else if (player.wallDir !== 0 && !player.grounded) {
+          player.vy = PHYS.WALL_JUMP_Y;
+          player.vx = -player.wallDir * PHYS.WALL_JUMP_X;
+          player.facing = -player.wallDir;
+          player.wallLock = PHYS.WALL_LOCK;
+          player.jumpBuf = 0;
+          AudioSFX.wallJump();
+          spawnParticles(
+            player.wallDir > 0 ? player.x + player.w : player.x,
+            player.y + player.h / 2,
+            '#9FB3C2', 7, 130, 2.2
+          );
+        }
+      }
+
+      // Variable jump height cut
+      if (!input.jump && player.vy < -120) {
+        player.vy *= Math.pow(PHYS.JUMP_CUT, dt * 18);
+      }
+
+      // Asymmetric gravity
+      const grav = player.vy < 0 ? PHYS.GRAV_UP : PHYS.GRAV_DOWN;
+      player.vy = Math.min(PHYS.MAX_FALL, player.vy + grav * dt);
+
+      // Wall slide cap
+      if (!player.grounded && player.wallDir !== 0 && input.x === player.wallDir && player.vy > PHYS.WALL_SLIDE) {
+        player.vy = PHYS.WALL_SLIDE;
+        if (Math.random() < 0.25) {
+          particles.push({
+            x: player.wallDir > 0 ? player.x + player.w : player.x,
+            y: player.y + player.h * 0.7,
+            vx: -player.wallDir * 25,
+            vy: -20,
+            r: 2,
+            color: '#6E8898',
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+      }
+    }
+
+    // --- RESOLVE COLLISIONS ---
+    const platforms = getActivePlatforms();
+
+    // Horizontal
+    player.x += player.vx * dt;
+    player.wallDir = 0;
+    for (const p of platforms) {
+      if (rectOverlap(player.x, player.y, player.w, player.h, p.x, p.y, p.w, p.h)) {
+        if (player.vx > 0) {
+          player.x = p.x - player.w;
+          player.vx = 0;
+          player.wallDir = 1;
+        } else if (player.vx < 0) {
+          player.x = p.x + p.w;
+          player.vx = 0;
+          player.wallDir = -1;
+        }
+      }
+    }
+
+    // Check subtle wall touch even when vx === 0
+    if (player.wallDir === 0 && !player.grounded) {
+      for (const p of platforms) {
+        if (rectOverlap(player.x + 2, player.y + 3, player.w, player.h - 6, p.x, p.y, p.w, p.h)) {
+          player.wallDir = 1; break;
+        }
+        if (rectOverlap(player.x - 2, player.y + 3, player.w, player.h - 6, p.x, p.y, p.w, p.h)) {
+          player.wallDir = -1; break;
+        }
+      }
+    }
+
+    // Vertical
+    const wasGrounded = player.grounded;
+    player.grounded = false;
+    player.y += player.vy * dt;
+    for (const p of platforms) {
+      if (rectOverlap(player.x, player.y, player.w, player.h, p.x, p.y, p.w, p.h)) {
+        if (player.vy > 0) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          player.coyote = PHYS.COYOTE;
+          pogoCombo = 0;
+          if (!activePacts.has('voidLink')) {
+            player.dashCharges = 1;
+          }
+          // Trigger fragile platform or Sol Putride pact
+          if (fragiles.includes(p) && p.state === 'solid') {
+            p.state = 'shaking';
+            p.timer = 0.45;
+          } else if (activePacts.has('rottenFloor') && solids.includes(p) && !p.isBoundary && p.state === 'solid') {
+            p.state = 'shaking';
+            p.timer = 0.60;
+          }
+        } else if (player.vy < 0) {
+          // Corner correction (4px nudge around ceiling edges)
+          let corrected = false;
+          if (player.x + player.w - p.x <= 5) {
+            player.x = p.x - player.w - 0.1; corrected = true;
+          } else if (p.x + p.w - player.x <= 5) {
+            player.x = p.x + p.w + 0.1; corrected = true;
+          }
+          if (!corrected) {
+            player.y = p.y + p.h;
+            player.vy = 0;
+          }
+        }
+      }
+    }
+    if (wasGrounded && !player.grounded && player.vy >= 0) {
+      player.coyote = PHYS.COYOTE;
+    }
+
+    // --- UPDATE FRAGILE & ROTTEN PLATFORMS ---
+    const updateCrumble = (p, respawnDur) => {
+      if (p.state === 'shaking') {
+        p.timer -= dt;
+        if (p.timer <= 0) {
+          p.state = 'gone';
+          p.timer = respawnDur;
+          AudioSFX.crumble();
+          spawnParticles(p.x + p.w / 2, p.y + 8, COLORS.fragileRim, 10, 120, 2.5);
+        }
+      } else if (p.state === 'gone') {
+        p.timer -= dt;
+        if (p.timer <= 0) p.state = 'solid';
+      }
+    };
+    for (const f of fragiles) updateCrumble(f, 2.2);
+    for (const s of solids) if (!s.isBoundary) updateCrumble(s, 2.6);
+
+    // --- UPDATE DRONES & WHEELS ---
+    for (const d of drones) {
+      d.phase += d.speed * dt;
+      d.x = d.baseX + Math.sin(d.phase) * d.dx;
+      d.y = d.baseY + Math.cos(d.phase) * d.dy + d.bumpY;
+      d.bumpY *= Math.pow(0.05, dt);
+    }
+    for (const w of wheels) w.angle += 4.2 * dt;
+
+    // --- UPDATE SENTINELS & PARRY ORBS ---
+    for (const s of sentinels) {
+      s.timer -= dt;
+      if (s.timer <= 0.22 && !s.warned) {
+        s.warned = true;
+        // Audible ping when sentinel is near camera
+        if (Math.hypot(s.x - player.x, s.y - player.y) < 620) {
+          AudioSFX.orbWarn();
+        }
+      }
+      if (s.timer <= 0) {
+        s.timer = s.interval;
+        s.warned = false;
+        const len = Math.hypot(s.dirX, s.dirY) || 1;
+        orbs.push({
+          x: s.x, y: s.y,
+          vx: (s.dirX / len) * s.speed,
+          vy: (s.dirY / len) * s.speed,
+          r: 12,
+          life: 4.5,
+        });
+      }
+    }
+
+    for (let i = orbs.length - 1; i >= 0; i--) {
+      const o = orbs[i];
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.life -= dt;
+      let remove = o.life <= 0;
+
+      // Hit solid wall?
+      if (!remove) {
+        for (const p of solids) {
+          if (p.state !== 'gone' && circleRectOverlap(o.x, o.y, o.r * 0.6, p.x, p.y, p.w, p.h)) {
+            spawnParticles(o.x, o.y, COLORS.gold, 5, 90, 2);
+            remove = true; break;
+          }
+        }
+      }
+
+      // Check AIR PARRY first (generous 44px parry ring around player)
+      if (!remove && player.parryTime > 0) {
+        const px = player.x + player.w / 2;
+        const py = player.y + player.h / 2;
+        if (Math.hypot(o.x - px, o.y - py) <= o.r + 36) {
+          // PARRY SUCCESS!
+          remove = true;
+          player.parryTime = 0;
+          player.parryCd = 0.08;
+          player.vy = PHYS.PARRY_BOOST_Y;
+          if (input.x !== 0) player.vx = input.x * (PHYS.MAX_RUN + PHYS.PARRY_BOOST_X * 0.45);
+          player.dashCharges = 1;
+          player.coyote = 0.08;
+          player.invuln = PHYS.INVULN_PARRY;
+          hitstop = 0.065;
+          shake = 9;
+          parryCount++;
+          parryBonusTotal += PHYS.PARRY_TIME_BONUS;
+          AudioSFX.parrySuccess();
+          vibrate(65, 0.9, 0.7);
+          spawnParticles(o.x, o.y, COLORS.gold, 22, 340, 3.5);
+          addPopup(px, py - 24, `PARRY! -${PHYS.PARRY_TIME_BONUS.toFixed(1)}s`, COLORS.gold);
+        }
+      }
+
+      // Check body hit on player
+      if (!remove && circleRectOverlap(o.x, o.y, o.r - 2, player.x + 2, player.y + 2, player.w - 4, player.h - 4)) {
+        remove = true;
+        damagePlayer(false);
+      }
+
+      if (remove) orbs.splice(i, 1);
+    }
+
+    // --- CHECK POGO SLASH HITBOX ---
+    if (player.pogoTime > 0) {
+      const hx = player.x - 18;
+      const hy = player.y + player.h - 4;
+      const hw = player.w + 36;
+      const hh = 38;
+
+      const triggerPogo = (id, tx, ty) => {
+        if (player.pogoHitIds.has(id)) return;
+        player.pogoHitIds.add(id);
+        player.vy = PHYS.POGO_VEL;
+        player.dashCharges = 1;
+        player.dashTime = 0;
+        pogoCombo++;
+        hitstop = 0.035;
+        shake = 4.5;
+        AudioSFX.pogo(pogoCombo);
+        vibrate(32, 0.45, 0.2);
+        spawnParticles(tx, ty, COLORS.cyan, 12, 230, 2.8);
+        if (pogoCombo >= 2) {
+          addPopup(player.x + player.w / 2, player.y - 10, `POGO ×${pogoCombo}`, COLORS.cyan);
+        }
+      };
+
+      for (const d of drones) {
+        if (circleRectOverlap(d.x, d.y, d.r + 5, hx, hy, hw, hh)) {
+          d.bumpY = 12;
+          triggerPogo(d.id, d.x, d.y);
+        }
+      }
+      for (const w of wheels) {
+        if (circleRectOverlap(w.x, w.y, w.r + 5, hx, hy, hw, hh)) {
+          triggerPogo(w.id, w.x, w.y);
+        }
+      }
+    }
+
+    // --- CHECK LETHAL HAZARDS ---
+    // Spikes
+    for (const sp of spikes) {
+      if (rectOverlap(player.x + 3, player.y + 4, player.w - 6, player.h - 6, sp.x, sp.y, sp.w, sp.h)) {
+        damagePlayer(false);
+        break;
+      }
+    }
+    // Drone & Wheel body contact (slightly forgiving inner hitbox)
+    for (const d of drones) {
+      if (circleRectOverlap(d.x, d.y, d.r - 5, player.x + 3, player.y + 3, player.w - 6, player.h - 6)) {
+        damagePlayer(false);
+      }
+    }
+    for (const w of wheels) {
+      if (circleRectOverlap(w.x, w.y, w.r - 4, player.x + 3, player.y + 3, player.w - 6, player.h - 6)) {
+        damagePlayer(false);
+      }
+    }
+
+    // Escape Mode Rising Corruption Tide
+    if (level.mode === 'escape') {
+      const speedMult = activePacts.has('shortBreath') ? 1.2 : 1.0;
+      tideY -= level.tideSpeed * speedMult * dt;
+      if (player.y + player.h > tideY + 6) {
+        damagePlayer(true);
+      }
+    }
+
+    // Checkpoints
+    for (const cp of checkpoints) {
+      if (!cp.active && Math.hypot(player.x + player.w / 2 - cp.x, player.y + player.h / 2 - cp.y) < 38) {
+        cp.active = true;
+        player.spawnX = cp.x - player.w / 2;
+        player.spawnY = cp.y - player.h - 4;
+        AudioSFX.checkpoint();
+        spawnParticles(cp.x, cp.y - 16, COLORS.portal, 14, 160, 2.5);
+        addPopup(cp.x, cp.y - 36, 'CHECKPOINT', COLORS.portal);
+      }
+    }
+
+    // Goal Portal
+    if (Math.hypot(player.x + player.w / 2 - level.goal.x, player.y + player.h / 2 - level.goal.y) < 38) {
+      completeLevel();
+      return;
+    }
+
+    // Update particles, afterimages, popups, spores
+    for (let i = player.afterimages.length - 1; i >= 0; i--) {
+      player.afterimages[i].alpha -= dt * 3.8;
+      if (player.afterimages[i].alpha <= 0) player.afterimages.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 320 * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pp = popups[i];
+      pp.y -= 36 * dt;
+      pp.life -= dt;
+      if (pp.life <= 0) popups.splice(i, 1);
+    }
+    for (const sp of bgSpores) {
+      sp.y += sp.vy * dt;
+      sp.x += Math.sin(elapsed * 1.2 + sp.drift) * 8 * dt;
+      if (sp.y < 0) sp.y = level.height;
+    }
+
+    // Smooth camera follow with slight lookahead
+    const targetX = player.x + player.w / 2 + player.facing * 55 - VIEW_W / 2;
+    const targetY = player.y + player.h / 2 - VIEW_H * 0.52;
+    cam.x += (Math.max(0, Math.min(level.width - VIEW_W, targetX)) - cam.x) * Math.min(1, dt * 8.5);
+    cam.y += (Math.max(0, Math.min(level.height - VIEW_H, targetY)) - cam.y) * Math.min(1, dt * 8.5);
+  }
+
+  // =========================================================================
+  // RENDERING (Organic Dark Bioluminescent)
+  // =========================================================================
+  function render() {
+    ctx.save();
+
+    // Deep organic cavern gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    bgGrad.addColorStop(0, '#090C11');
+    bgGrad.addColorStop(0.55, '#0F151E');
+    bgGrad.addColorStop(1, '#141D26');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+    // Parallax organic pillars (depth layer 1)
+    ctx.fillStyle = '#111822';
+    for (let i = 0; i < 12; i++) {
+      const px = ((i * 220 - cam.x * 0.22) % (VIEW_W + 260) + (VIEW_W + 260)) % (VIEW_W + 260) - 130;
+      const w = 54 + (i % 3) * 26;
+      ctx.fillRect(px, 0, w, VIEW_H);
+    }
+    // Parallax roots (depth layer 2)
+    ctx.strokeStyle = '#182430';
+    ctx.lineWidth = 6;
+    for (let i = 0; i < 10; i++) {
+      const rx = ((i * 260 - cam.x * 0.42) % (VIEW_W + 300) + (VIEW_W + 300)) % (VIEW_W + 300) - 150;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.quadraticCurveTo(rx + 35, VIEW_H * 0.35, rx - 15, VIEW_H * 0.72);
+      ctx.stroke();
+    }
+
+    // Camera transform + micro screen shake
+    const sx = shake > 0 ? (Math.random() - 0.5) * shake : 0;
+    const sy = shake > 0 ? (Math.random() - 0.5) * shake : 0;
+    ctx.translate(-Math.round(cam.x) + sx, -Math.round(cam.y) + sy);
+
+    // Floating ambient spores
+    for (const sp of bgSpores) {
+      ctx.fillStyle = `rgba(92, 225, 230, ${sp.alpha * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Solid terrain
+    for (const p of solids) {
+      if (p.state === 'gone') continue;
+      const jx = p.state === 'shaking' ? (Math.random() - 0.5) * 4 : 0;
+      ctx.fillStyle = COLORS.solid;
+      ctx.fillRect(p.x + jx, p.y, p.w, p.h);
+      // Bioluminescent top rim for crisp readability
+      ctx.fillStyle = p.state === 'shaking' ? COLORS.crimson : COLORS.solidRim;
+      ctx.fillRect(p.x + jx, p.y, p.w, 3);
+      ctx.strokeStyle = '#161E26';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(p.x + jx, p.y, p.w, p.h);
+    }
+
+    // Fragile fungal caps
+    for (const f of fragiles) {
+      if (f.state === 'gone') {
+        ctx.strokeStyle = 'rgba(136, 169, 184, 0.22)';
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(f.x, f.y, f.w, f.h);
+        ctx.setLineDash([]);
+        continue;
+      }
+      const jx = f.state === 'shaking' ? (Math.random() - 0.5) * 5 : 0;
+      ctx.fillStyle = COLORS.fragile;
+      ctx.beginPath();
+      ctx.roundRect(f.x + jx, f.y, f.w, f.h, 6);
+      ctx.fill();
+      ctx.fillStyle = f.state === 'shaking' ? COLORS.gold : COLORS.fragileRim;
+      ctx.fillRect(f.x + jx + 4, f.y, f.w - 8, 3);
+    }
+
+    // Crimson Spikes
+    ctx.fillStyle = COLORS.crimson;
+    for (const sp of spikes) {
+      const count = Math.max(1, Math.floor(sp.w / 14));
+      const stepW = sp.w / count;
+      for (let i = 0; i < count; i++) {
+        ctx.beginPath();
+        ctx.moveTo(sp.x + i * stepW, sp.y + sp.h);
+        ctx.lineTo(sp.x + (i + 0.5) * stepW, sp.y - 4);
+        ctx.lineTo(sp.x + (i + 1) * stepW, sp.y + sp.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Checkpoints
+    for (const cp of checkpoints) {
+      ctx.strokeStyle = cp.active ? COLORS.portal : '#4E6B7A';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cp.x, cp.y);
+      ctx.lineTo(cp.x, cp.y - 34);
+      ctx.stroke();
+      ctx.fillStyle = cp.active ? COLORS.portal : '#2B3A45';
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y - 36, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Goal Portal
+    const g = level.goal;
+    const pulse = 1 + Math.sin(elapsed * 5) * 0.12;
+    ctx.save();
+    ctx.shadowColor = COLORS.portal;
+    ctx.shadowBlur = 22;
+    ctx.strokeStyle = COLORS.portal;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(g.x, g.y, 22 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(124, 255, 203, 0.22)';
+    ctx.fill();
+    ctx.restore();
+
+    // Spine Wheels (Cyan rim = pogoable!)
+    for (const w of wheels) {
+      ctx.save();
+      ctx.translate(w.x, w.y);
+      ctx.rotate(w.angle);
+      ctx.fillStyle = '#18222B';
+      ctx.beginPath();
+      ctx.arc(0, 0, w.r - 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const a2 = ((i + 0.5) / 10) * Math.PI * 2;
+        ctx.lineTo(Math.cos(a) * (w.r + 3), Math.sin(a) * (w.r + 3));
+        ctx.lineTo(Math.cos(a2) * (w.r - 5), Math.sin(a2) * (w.r - 5));
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Chitin Drones (Cyan = pogoable!)
+    for (const d of drones) {
+      ctx.save();
+      ctx.shadowColor = COLORS.cyan;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#162832';
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Glowing carapace top arc
+      ctx.fillStyle = COLORS.cyan;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y - 3, 6, Math.PI, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Spore Sentinels (Gold)
+    for (const s of sentinels) {
+      ctx.save();
+      const charging = s.timer < 0.25;
+      ctx.shadowColor = COLORS.gold;
+      ctx.shadowBlur = charging ? 22 : 10;
+      ctx.fillStyle = '#2A2216';
+      ctx.strokeStyle = charging ? '#FFF1B8' : COLORS.gold;
+      ctx.lineWidth = charging ? 3.5 : 2.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (charging) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 24 * (s.timer / 0.25), 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 200, 87, 0.8)';
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Golden Parry Orbs
+    for (const o of orbs) {
+      ctx.save();
+      ctx.shadowColor = COLORS.gold;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = COLORS.gold;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFF7D6';
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // PB Ghost replay
+    if (pbGhost && pbGhost.length > 0 && state === 'playing') {
+      const gIdx = Math.min(pbGhost.length - 1, Math.floor(elapsed * 30));
+      const [gx, gy] = pbGhost[gIdx];
+      ctx.fillStyle = 'rgba(92, 225, 230, 0.22)';
+      ctx.strokeStyle = 'rgba(92, 225, 230, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(gx, gy, player.w, player.h, 5);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dash afterimages
+    for (const ai of player.afterimages) {
+      ctx.fillStyle = `rgba(92, 225, 230, ${ai.alpha * 0.5})`;
+      ctx.beginPath();
+      ctx.roundRect(ai.x, ai.y, player.w, player.h, 5);
+      ctx.fill();
+    }
+
+    // Player Hero
+    ctx.save();
+    if (player.invuln > 0 && Math.floor(elapsed * 24) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
+    const px = player.x;
+    const py = player.y;
+    ctx.shadowColor = player.dashCharges > 0 ? COLORS.cyan : '#FFFFFF';
+    ctx.shadowBlur = player.dashCharges > 0 ? 14 : 5;
+    // Cloak body
+    ctx.fillStyle = '#1E2936';
+    ctx.beginPath();
+    ctx.roundRect(px, py + 10, player.w, player.h - 10, 4);
+    ctx.fill();
+    // Pale bioluminescent mask/head (Hollow Knight silhouette nod)
+    ctx.fillStyle = COLORS.player;
+    ctx.beginPath();
+    ctx.roundRect(px + 1, py, player.w - 2, 16, 6);
+    ctx.fill();
+    // Little horns
+    ctx.beginPath();
+    ctx.moveTo(px + 3, py + 2); ctx.lineTo(px + 1, py - 6); ctx.lineTo(px + 7, py + 1);
+    ctx.moveTo(px + player.w - 3, py + 2); ctx.lineTo(px + player.w - 1, py - 6); ctx.lineTo(px + player.w - 7, py + 1);
+    ctx.fill();
+    // Eyes
+    ctx.fillStyle = '#0B0E14';
+    const eyeOff = player.facing > 0 ? 3 : -3;
+    ctx.fillRect(px + 5 + eyeOff, py + 6, 3, 5);
+    ctx.fillRect(px + 12 + eyeOff, py + 6, 3, 5);
+    ctx.restore();
+
+    // Pogo downward crescent slash arc
+    if (player.pogoTime > 0) {
+      ctx.save();
+      ctx.shadowColor = COLORS.cyan;
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = COLORS.cyan;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(px + player.w / 2, py + player.h + 2, 26, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Air Parry golden ring
+    if (player.parryTime > 0) {
+      ctx.save();
+      ctx.shadowColor = COLORS.gold;
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(px + player.w / 2, py + player.h / 2, 32, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rising Corruption Tide (Escape Mode)
+    if (level.mode === 'escape') {
+      const tideGrad = ctx.createLinearGradient(0, tideY - 12, 0, tideY + 90);
+      tideGrad.addColorStop(0, 'rgba(255, 46, 99, 0.92)');
+      tideGrad.addColorStop(1, 'rgba(110, 10, 38, 0.98)');
+      ctx.fillStyle = tideGrad;
+      ctx.fillRect(0, tideY, level.width, level.height - tideY + 100);
+      ctx.fillStyle = '#FF99B4';
+      ctx.fillRect(0, tideY, level.width, 3);
+    }
+
+    // Particles
+    for (const pt of particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating popups
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'center';
+    for (const pp of popups) {
+      ctx.globalAlpha = Math.max(0, pp.life / pp.maxLife);
+      ctx.fillStyle = pp.color;
+      ctx.fillText(pp.text, pp.x, pp.y);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+
+    // --- IN-CANVAS HUD ---
+    drawHUD();
+  }
+
+  function drawHUD() {
+    const netTime = Math.max(0, elapsed - parryBonusTotal);
+    ctx.save();
+
+    // Top-left: HP + Dash indicator
+    ctx.fillStyle = 'rgba(11, 14, 20, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(14, 14, 195, 46, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(78, 107, 122, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // HP pips
+    for (let i = 0; i < player.maxHp; i++) {
+      ctx.fillStyle = i < player.hp ? COLORS.player : 'rgba(232,249,255,0.16)';
+      ctx.beginPath();
+      ctx.arc(34 + i * 22, 37, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dash ready pill
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = player.dashCharges > 0 ? COLORS.cyan : '#556573';
+    ctx.fillText(player.dashCharges > 0 ? 'DASH ●' : 'DASH ○', 108, 41);
+
+    // Top-center: Timer & Target Medal
+    if (level.mode !== 'dojo') {
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(VIEW_W / 2 - 96, 14, 192, 48, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(92, 225, 230, 0.35)';
+      ctx.stroke();
+
+      ctx.font = 'bold 22px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#E8F9FF';
+      ctx.fillText(`${netTime.toFixed(2)}s`, VIEW_W / 2, 41);
+
+      const mt = getMedalTimes(level);
+      let nextTarget = `S+ ≤ ${mt.s}s`;
+      if (netTime > mt.s) nextTarget = `OR ≤ ${mt.gold}s`;
+      if (netTime > mt.gold) nextTarget = `ARGENT ≤ ${mt.silver}s`;
+      ctx.font = '11px monospace';
+      ctx.fillStyle = parryBonusTotal > 0 ? COLORS.gold : '#8BA4B4';
+      const bonusTxt = parryBonusTotal > 0 ? ` (-${parryBonusTotal.toFixed(1)}s parry)` : '';
+      ctx.fillText(nextTarget + bonusTxt, VIEW_W / 2, 56);
+    } else {
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(VIEW_W / 2 - 110, 14, 220, 36, 10);
+      ctx.fill();
+      ctx.font = 'bold 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = COLORS.cyan;
+      ctx.fillText('SANCTUAIRE — ENTRAÎNEMENT', VIEW_W / 2, 36);
+    }
+
+    // Top-right: Level name & Escape progress
+    ctx.fillStyle = 'rgba(11, 14, 20, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(VIEW_W - 210, 14, 196, 46, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(78, 107, 122, 0.45)';
+    ctx.stroke();
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#E8F9FF';
+    ctx.fillText(level.name, VIEW_W - 24, 34);
+    ctx.font = '11px monospace';
+    ctx.fillStyle = level.mode === 'escape' ? COLORS.crimson : '#8BA4B4';
+    if (level.mode === 'escape') {
+      const dist = Math.max(0, Math.round((tideY - (player.y + player.h)) / T));
+      ctx.fillText(`MARÉE : -${dist}m`, VIEW_W - 24, 51);
+    } else {
+      ctx.fillText(`PARRIES : ${parryCount}`, VIEW_W - 24, 51);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // UI BINDINGS & OVERLAYS
+  // =========================================================================
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayDesc = document.getElementById('overlay-desc');
+  const overlayStats = document.getElementById('overlay-stats');
+  const playBtn = document.getElementById('play-btn');
+  const nextBtn = document.getElementById('next-btn');
+
+  function hideOverlay() {
+    overlay.classList.add('opacity-0', 'pointer-events-none');
+  }
+
+  function showStartOverlay() {
+    overlay.classList.remove('opacity-0', 'pointer-events-none');
+    overlayTitle.textContent = level.name;
+    overlayDesc.textContent = level.desc;
+    overlayStats.classList.add('hidden');
+    overlayStats.classList.remove('grid');
+    playBtn.textContent = 'Lancer (Entrée / A)';
+    nextBtn.classList.add('hidden');
+  }
+
+  function showWinOverlay(finalTime, medal, isNewPB) {
+    overlay.classList.remove('opacity-0', 'pointer-events-none');
+    overlayTitle.textContent = level.mode === 'dojo' ? 'Sanctuaire complété !' : `${medal} ${isNewPB ? '★ NOUVEAU RECORD' : ''}`;
+    overlayDesc.textContent = level.mode === 'dojo'
+      ? 'Tu maîtrises le Pogo et l’Air Parry. Passe à l’Épreuve 01 pour le vrai chrono !'
+      : `Parcours terminé avec ${parryCount} Air Parries (-${parryBonusTotal.toFixed(1)}s bonus).`;
+
+    overlayStats.innerHTML = `
+      <div><div class="text-[#8BA4B4]">TEMPS FINAL</div><div class="text-base text-[#E8F9FF] font-bold">${finalTime.toFixed(2)}s</div></div>
+      <div><div class="text-[#8BA4B4]">PARRIES</div><div class="text-base text-[#FFC857] font-bold">${parryCount}</div></div>
+      <div><div class="text-[#8BA4B4]">TOURMENT</div><div class="text-base text-[#FF2E63] font-bold">${getTormentLevel()}</div></div>
+    `;
+    overlayStats.classList.remove('hidden');
+    overlayStats.classList.add('grid');
+    playBtn.textContent = 'Rejouer (Entrée / A)';
+    if (currentLevelIdx < LEVELS.length - 1) nextBtn.classList.remove('hidden');
+    else nextBtn.classList.add('hidden');
+  }
+
+  function getTormentLevel() {
+    let sum = 0;
+    for (const p of PACTS) if (activePacts.has(p.id)) sum += p.weight;
+    return sum;
+  }
+
+  function updateUI() {
+    const levelList = document.getElementById('level-list');
+    levelList.innerHTML = '';
+    LEVELS.forEach((lvl, i) => {
+      const rec = saveData[lvl.id];
+      const btn = document.createElement('button');
+      btn.className = 'level-btn text-left px-2.5 py-2 rounded-lg border border-[var(--border)] hover:border-[#5CE1E6]/60 transition cursor-pointer';
+      btn.dataset.active = String(i === currentLevelIdx);
+      btn.innerHTML = `
+        <div class="text-xs font-semibold truncate">${lvl.short}</div>
+        <div class="text-[11px] font-mono text-[var(--muted-foreground)] truncate">${rec ? `${rec.time}s · ${rec.medal}` : (lvl.mode === 'dojo' ? 'Libre' : 'Non battu')}</div>
+      `;
+      btn.onclick = () => {
+        if (window.innerWidth < 1024) {
+          configPanelsEl.classList.add('hidden');
+          configPanelsEl.classList.remove('grid');
+        }
+        loadLevel(i, false);
+      };
+      levelList.appendChild(btn);
+    });
+
+    const pactList = document.getElementById('pact-list');
+    pactList.innerHTML = '';
+    PACTS.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = 'pact-btn text-left px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[#FF2E63]/60 transition cursor-pointer';
+      btn.dataset.active = String(activePacts.has(p.id));
+      btn.title = p.desc;
+      btn.innerHTML = `
+        <div class="text-xs font-semibold flex items-center justify-between gap-1">
+          <span class="truncate">${p.name}</span>
+          <span class="font-mono text-[11px] text-[#FFC857]">+${p.weight}</span>
+        </div>
+      `;
+      btn.onclick = () => {
+        if (activePacts.has(p.id)) activePacts.delete(p.id);
+        else activePacts.add(p.id);
+        loadLevel(currentLevelIdx, state === 'playing');
+      };
+      pactList.appendChild(btn);
+    });
+
+    document.getElementById('torment-badge').textContent = `Tourment ${getTormentLevel()}`;
+    const rec = saveData[level.id];
+    document.getElementById('pb-display').textContent = rec ? `PB : ${rec.time}s (${rec.medal})` : 'PB : --';
+  }
+
+  playBtn.onclick = () => {
+    if (state === 'won') loadLevel(currentLevelIdx, true);
+    else {
+      state = 'playing';
+      hideOverlay();
+    }
+  };
+  nextBtn.onclick = () => {
+    if (currentLevelIdx < LEVELS.length - 1) loadLevel(currentLevelIdx + 1, true);
+  };
+  document.getElementById('restart-btn').onclick = () => loadLevel(currentLevelIdx, true);
+  document.getElementById('mute-btn').onclick = (e) => {
+    const m = AudioSFX.toggleMute();
+    e.target.textContent = m ? 'SFX : OFF' : 'SFX : ON';
+  };
+
+  // =========================================================================
+  // MAIN LOOP (Fixed 60Hz accumulator)
+  // =========================================================================
+  let lastTime = performance.now();
+  let acc = 0;
+
+  function loop(now) {
+    const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    acc += frameDt;
+    while (acc >= FIXED_DT) {
+      step(FIXED_DT);
+      acc -= FIXED_DT;
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  loadLevel(0, false);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
